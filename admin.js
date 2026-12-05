@@ -162,7 +162,9 @@ html[data-theme="dark"] .admin-filters select,
 html[data-theme="dark"] .fb-card textarea { background: #101914; border-color: var(--d-border); }
 
 html[data-theme="dark"] .admin-sidebar { background: #0B1511; border-right: 1px solid var(--d-border); }
-html[data-theme="dark"] .admin-toast { background: #1C2924; border: 1px solid var(--d-border); }
+html[data-theme="dark"] .admin-toast.success { background: #14573B; border-color: #3FBF86; }
+html[data-theme="dark"] .admin-toast.info { background: #7A5214; border-color: #E0B15E; }
+html[data-theme="dark"] .admin-toast.error { background: #8E2A2E; border-color: #E06A6E; }
 html[data-theme="dark"] .admin-modal { background: rgba(0, 0, 0, .7); }
 
 html[data-theme="dark"] .admin-outline,
@@ -236,9 +238,9 @@ html[data-theme="dark"] .schedule-preview,
 html[data-theme="dark"] .feedback-card { background: var(--d-surface); }
 
 html[data-theme="dark"] .sidebar { background: #0B1511; border-right: 1px solid var(--d-border); }
-html[data-theme="dark"] .toast { background: #1C2924; border: 1px solid var(--d-border); }
-html[data-theme="dark"] .toast.success { background: #14573B; border-color: #1F7A54; }
-html[data-theme="dark"] .toast.error { background: #6B2326; border-color: #8E3236; }
+html[data-theme="dark"] .toast.success { background: #14573B; border-color: #3FBF86; }
+html[data-theme="dark"] .toast.info { background: #7A5214; border-color: #E0B15E; }
+html[data-theme="dark"] .toast.error { background: #8E2A2E; border-color: #E06A6E; }
 html[data-theme="dark"] .modal { background: rgba(0, 0, 0, .7); }
 html[data-theme="dark"] .empty-state { border-color: #2F4A3D; }
 html[data-theme="dark"] .breadcrumb strong { color: var(--d-text); }
@@ -534,6 +536,8 @@ function clearAdminSession() {
     try { sessionStorage.removeItem(ADMIN_PAGE_KEY); localStorage.removeItem(ADMIN_PAGE_KEY); } catch (e) {}
     sessionStorage.removeItem("admin_token");
     localStorage.removeItem("admin_token");
+    sessionStorage.removeItem("admin_boot");
+    localStorage.removeItem("admin_boot");
     adminToken = "";
 }
 
@@ -788,17 +792,42 @@ async function adminConfirm(o) {
     return (await adminDialog(o)).ok;
 }
 
-function adminToast(message, error = false) {
+/* POP-UP MESSAGE (toast): big, centered at the top, always above everything,
+   with an icon, a close button and a countdown bar. */
+const ADMIN_TOAST_ICONS = {
+    success:'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
+    info:'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3.2 2"/></svg>',
+    error:'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>'
+};
+
+function adminToast(message, error = false, info = false) {
     const el = A("adminToast");
-    el.textContent = message;
-    el.className = "admin-toast";
-    if (error) el.style.background = "#B83232";
-    else el.style.background = "#123D2C";
+    if (!el) return;
+
+    const kind = error ? "error" : info ? "info" : "success";
+    const duration = (error || info) ? 7000 : 5000;
+
+    el.innerHTML =
+        '<span class="toast-icon">' + ADMIN_TOAST_ICONS[kind] + '</span>' +
+        '<span class="toast-text"></span>' +
+        '<button type="button" class="toast-close" aria-label="Close message">&times;</button>' +
+        '<span class="toast-bar"></span>';
+
+    el.querySelector(".toast-text").textContent = message;
+    el.querySelector(".toast-bar").style.animationDuration = duration + "ms";
+    el.querySelector(".toast-close").onclick = () => {
+        clearTimeout(window.adminToastTimer);
+        el.classList.add("hidden");
+    };
+
+    el.removeAttribute("style");
+    el.setAttribute("role", error ? "alert" : "status");
+    el.setAttribute("aria-live", error ? "assertive" : "polite");
+    el.className = "admin-toast " + kind;
+    void el.offsetWidth;                       // restart the animation every time
 
     clearTimeout(window.adminToastTimer);
-    window.adminToastTimer = setTimeout(() => {
-        el.classList.add("hidden");
-    }, 3500);
+    window.adminToastTimer = setTimeout(() => el.classList.add("hidden"), duration);
 }
 
 
@@ -1032,18 +1061,54 @@ A("adminMenuToggle").onclick = () =>
 
 /* LOAD DATA */
 
+/* FAST START: show the last saved data instantly, refresh in the background */
+function adminBootStore() { return sessionStorage.getItem("admin_token") ? sessionStorage : localStorage; }
+function saveAdminBoot(data) { try { adminBootStore().setItem("admin_boot", JSON.stringify(data)); } catch (e) {} }
+function readAdminBoot() {
+    try { return JSON.parse(sessionStorage.getItem("admin_boot") || localStorage.getItem("admin_boot") || "null"); } catch (e) { return null; }
+}
+
 let adminDataVer = "";
 let adminSettings = {open: true, mode: "Auto", message: ""};
+
+function applyAdminBootstrap(data, withFeedback) {
+    adminDataVer = data.ver || "";
+
+    adminRooms = data.rooms || [];
+    adminInstructors = data.instructors || [];
+    adminReservations = (data.reservations || []).map(normRes);
+    adminNotifications = data.notifications || [];
+    if (data.settings) { adminSettings = data.settings; renderResSettings(); }
+
+    renderAdminDashboard(data.reports);
+    renderAdminRooms();
+    renderInstructors();
+    renderAdminReservations();
+    renderAdminNotifications();
+    populateAdminCalendar();
+    loadReports();
+    if (withFeedback) loadAdminFeedback({ silent: true });
+}
 
 async function adminLoadAll(opts = {}) {
     try {
         let data;
+        let fromCache = false;
+
+        if (!opts.silent && !adminDataVer) {
+            // start the feedback request now, in parallel with the main data
+            loadAdminFeedback({ silent: true });
+
+            // show the last saved data at once, then refresh it quietly
+            const saved = readAdminBoot();
+            if (saved) { applyAdminBootstrap(saved, false); fromCache = true; }
+        }
 
         try {
             // One request for everything (fast)
             // background refresh: send the version we have; the server answers
             // "unchanged" (a few bytes) when nothing new happened
-            data = await adminGet("getBootstrap", opts.silent && !opts.force && adminDataVer ? {since: adminDataVer} : {});
+            data = await adminGet("getBootstrap", (opts.silent || fromCache) && !opts.force && adminDataVer ? {since: adminDataVer} : {});
         } catch (error) {
             if (!/unknown action/i.test(error.message)) throw error;
 
@@ -1069,22 +1134,8 @@ async function adminLoadAll(opts = {}) {
             renderAdminReservations();   // time-based list only
             return;
         }
-        adminDataVer = data.ver || "";
-
-        adminRooms = data.rooms || [];
-        adminInstructors = data.instructors || [];
-        adminReservations = (data.reservations || []).map(normRes);
-        adminNotifications = data.notifications || [];
-        if (data.settings) { adminSettings = data.settings; renderResSettings(); }
-
-        renderAdminDashboard(data.reports);
-        renderAdminRooms();
-        renderInstructors();
-        renderAdminReservations();
-        renderAdminNotifications();
-        populateAdminCalendar();
-        loadReports();
-        loadAdminFeedback({ silent: true });
+        applyAdminBootstrap(data, !!opts.silent);
+        saveAdminBoot(data);
 
     } catch(error) {
         if (!opts.silent) adminToast(error.message,true);
@@ -2452,7 +2503,25 @@ let lastReport = null;
 A("reportPeriod").addEventListener("change", loadReports);
 
 /* SAVE AS PDF: builds a real PDF file (works on every device, no print dialog) */
-function saveReportPdf() {
+/* the PDF tools are big, so they are only downloaded the first time they are needed */
+function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("load failed"));
+        document.head.appendChild(s);
+    });
+}
+
+async function ensurePdfLibs() {
+    if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable) return;
+    await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+    await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js");
+}
+
+async function saveReportPdf() {
+    try { await ensurePdfLibs(); } catch (e) {}
     const lib = window.jspdf && window.jspdf.jsPDF;
 
     if (!lib) {
@@ -2629,7 +2698,14 @@ async function saveResSettings(patch) {
         const result = await adminPost("adminSaveSettings", {settings: patch});
         adminSettings = result.settings;
         renderResSettings();
-        adminToast(result.message);
+        const st = result.settings || {};
+        if (st.open === false) {
+            adminToast("Reservations are now CLOSED. Instructors cannot make new bookings." + (st.message ? " Message shown: " + st.message : ""), false, true);
+        } else if (st.mode === "Manual") {
+            adminToast("Reservations are OPEN with MANUAL approval. New bookings stay Pending until you approve them in Reservations > Pending.", false, true);
+        } else {
+            adminToast("Reservations are OPEN with AUTOMATIC approval. New bookings are confirmed instantly.");
+        }
     } catch (error) { adminToast(error.message, true); }
 }
 
