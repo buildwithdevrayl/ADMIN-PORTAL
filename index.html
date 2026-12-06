@@ -86,6 +86,10 @@
         <i data-lucide="chart-column"></i> Usage Reports
     </button>
 
+    <button class="admin-nav" data-page="help">
+        <i data-lucide="circle-help"></i> How It Works
+    </button>
+
     <div class="admin-sidebar-footer">
         <button class="admin-nav" id="adminLogout">
             <i data-lucide="log-out"></i> Logout
@@ -164,6 +168,7 @@
             </table>
         </div>
     </div>
+
 </section>
 
 <!-- CLASSROOM MANAGEMENT -->
@@ -382,6 +387,24 @@
 
 <!-- REPORTS -->
 
+<section class="admin-page" id="admin-help">
+    <div class="admin-section-heading">
+        <h2>How It Works</h2>
+    </div>
+    <div class="admin-table-card report-glossary">
+        <ul class="report-findings">
+            <li><strong>Dashboard</strong> – a quick look at totals and the latest reservations.</li>
+            <li><strong>Manage Classrooms</strong> – add, edit or remove classrooms and set which ones can be booked.</li>
+            <li><strong>Instructors</strong> – see the instructors who use the system.</li>
+            <li><strong>Reservations</strong> – approve or reject requests, cancel bookings, and move old ones to Trash.</li>
+            <li><strong>Calendar Schedule</strong> – see bookings by date.</li>
+            <li><strong>Notifications</strong> – booking updates and cancellation alerts.</li>
+            <li><strong>Reports &amp; Feedback</strong> – read feedback from instructors.</li>
+            <li><strong>Usage Reports</strong> – pick a day, month or all time, then save or print the PDF. Every day is kept automatically.</li>
+        </ul>
+    </div>
+</section>
+
 <section class="admin-page" id="admin-reports">
     <div class="admin-section-heading">
         <div>
@@ -400,15 +423,27 @@
 
     <div class="admin-filters report-filters">
         <select id="reportPeriod" title="Report period">
-            <option value="all">All time</option>
+            <option value="today">Today</option>
+            <option value="day">Pick a date...</option>
             <option value="month">This month</option>
-            <option value="lastmonth">Last month</option>
-            <option value="30days">Last 30 days</option>
-            <option value="year">This year</option>
+            <option value="pick">Pick a month...</option>
+            <option value="all">All time</option>
         </select>
+        <input type="month" id="reportMonth" class="hidden" title="Choose a month">
+        <input type="date" id="reportDay" class="hidden" title="Choose a date">
     </div>
 
     <p class="filter-summary" id="reportPeriodLabel"></p>
+
+    <div class="admin-table-card report-glossary">
+        <h3 class="report-heading">How It Works</h3>
+        <ul class="report-findings">
+            <li>Pick <strong>Today</strong> or <strong>Pick a date</strong> to see that day's report.</li>
+            <li>Pick <strong>This month</strong> or <strong>Pick a month</strong> to see a month, day by day.</li>
+            <li>Pick <strong>All time</strong> to see everything, day by day and month by month.</li>
+            <li>Every day is kept automatically. <strong>Save PDF</strong> and <strong>Print Report</strong> give what is on screen.</li>
+        </ul>
+    </div>
 
     <div class="admin-stats">
         <div class="admin-stat">
@@ -455,6 +490,44 @@
                     </tr>
                 </thead>
                 <tbody id="roomUsageReport"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="admin-table-card hidden" id="dayDetailCard">
+        <h3 class="report-heading" id="dayDetailTitle">Reservations on this day</h3>
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Classroom</th>
+                        <th>Instructor</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="dayDetail"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="admin-table-card report-daily">
+        <h3 class="report-heading">Daily Reservations</h3>
+        <p class="report-note">Day-by-day record, newest first. Deleted reservations are still counted here, so the history is never lost.</p>
+        <div class="table-scroll" style="max-height:420px;overflow-y:auto">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Completed</th>
+                        <th>Upcoming</th>
+                        <th>Cancelled</th>
+                        <th>Total</th>
+                        <th>Hours Booked</th>
+                    </tr>
+                </thead>
+                <tbody id="dailyReport"></tbody>
             </table>
         </div>
     </div>
