@@ -965,7 +965,8 @@ function adminNavigate(page) {
         calendar:"Calendar Schedule",
         notifications:"Notifications",
         feedback:"Reports & Feedback",
-        reports:"Usage Reports"
+        reports:"Usage Reports",
+        help:"How It Works"
     };
 
     A("adminPageTitle").textContent = titles[page] || page;
@@ -1544,7 +1545,7 @@ function renderAdminReservations() {
     // which area a reservation belongs to
     const area = r =>
         r.Status === "Pending" ? "pending"
-        : r.Status === "Cancelled" ? "cancelled"
+        : r.Status === "Cancelled" ? (r.AdminView === "Trash" ? "trash" : "cancelled")
         : adminIsDone(r) ? (r.AdminView === "Trash" ? "trash" : "completed")
         : "upcoming";
 
@@ -1587,7 +1588,7 @@ function renderAdminReservations() {
             <button class="small-btn ok" data-approve="${id}">Approve</button>
             <button class="small-btn danger" data-cancel-admin="${id}">Reject</button>`;
         if (a === "upcoming") return `<button class="small-btn danger" data-cancel-admin="${id}">Cancel</button>`;
-        if (a === "completed") return `<button class="small-btn danger" data-res-delete="${id}">Delete</button>`;
+        if (a === "completed" || a === "cancelled") return `<button class="small-btn danger" data-res-delete="${id}">Delete</button>`;
         if (a === "trash") return `
             <button class="small-btn" data-res-restore="${id}">Restore</button>
             <button class="small-btn danger" data-res-purge="${id}">Delete permanently</button>`;
@@ -1658,7 +1659,8 @@ document.addEventListener("click", async e => {
 
         if (restore) {
             await setAdminResView([restore.dataset.resRestore], "");
-            adminToast("Reservation restored to Completed.");
+            const rr = adminReservations.find(x => x.ReservationID === restore.dataset.resRestore);
+            adminToast(rr && rr.Status === "Cancelled" ? "Reservation restored to Cancelled." : "Reservation restored to Completed.");
             return;
         }
 
@@ -1686,7 +1688,7 @@ A("emptyResTrash").onclick = async () => {
     try {
         await setAdminResView(ids, "Deleted");
         adminToast("Trash emptied.");
-        addAdminNotif("Trash emptied", `${ids.length} completed reservation(s) were permanently deleted from the list.`);
+        addAdminNotif("Trash emptied", `${ids.length} reservation(s) were permanently deleted from the list.`);
     } catch (error) {
         adminToast(error.message, true);
     }
@@ -2315,6 +2317,21 @@ function reportRange() {
     const iso = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     const monthName = d => d.toLocaleString("en-US", {month: "long", year: "numeric"});
 
+    if (mode === "today")
+        return {from: localToday(), to: localToday(), label: "today", single: true};
+    if (mode === "day") {
+        const v = (A("reportDay") && A("reportDay").value) || localToday();
+        const [dy, dm, dd] = v.split("-").map(Number);
+        const label = new Date(dy, dm - 1, dd).toLocaleDateString("en-US", {weekday: "long", month: "long", day: "numeric", year: "numeric"});
+        return {from: v, to: v, label, single: true};
+    }
+    if (mode === "7days")
+        return {from: iso(new Date(y, m, now.getDate() - 6)), to: localToday(), label: "the last 7 days"};
+    if (mode === "pick") {
+        const v = (A("reportMonth") && A("reportMonth").value) || `${y}-${pad2(m + 1)}`;
+        const [py, pm] = v.split("-").map(Number);
+        return {from: iso(new Date(py, pm - 1, 1)), to: iso(new Date(py, pm, 0)), label: monthName(new Date(py, pm - 1, 1))};
+    }
     if (mode === "month")
         return {from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)), label: monthName(new Date(y, m, 1))};
     if (mode === "lastmonth")
@@ -2452,6 +2469,58 @@ function loadReports() {
             </tr>`;
     }).join("") || `<tr><td colspan="6">No reservations in this period.</td></tr>`;
 
+    // ----- per day (newest first)
+    const days = {};
+    list.forEach(r => {
+        const key = String(r.Date || "").slice(0, 10);
+        if (!key) return;
+        const d = days[key] = days[key] || {completed: 0, upcoming: 0, cancelled: 0, mins: 0};
+        const k = kind(r);
+        d[k]++;
+        if (k !== "cancelled") d.mins += Math.max(0, minutesOf(r.EndTime) - minutesOf(r.StartTime));
+    });
+    const dayRows = Object.entries(days).sort((a, b) => b[0].localeCompare(a[0]));
+    const dayLabel = key => {
+        const [yy, mm, dd] = key.split("-").map(Number);
+        return new Date(yy, mm - 1, dd).toLocaleDateString("en-US", {weekday: "short", month: "short", day: "numeric", year: "numeric"});
+    };
+
+    A("dailyReport").innerHTML = dayRows.map(([key, v]) => `
+            <tr>
+                <td><strong>${adminEscape(dayLabel(key))}</strong></td>
+                <td>${v.completed}</td>
+                <td>${v.upcoming}</td>
+                <td>${v.cancelled}</td>
+                <td><strong>${v.completed + v.upcoming + v.cancelled}</strong></td>
+                <td>${v.completed + v.upcoming ? hoursText(v.mins) : "-"}</td>
+            </tr>`).join("") || `<tr><td colspan="6">No reservations in this period.</td></tr>`;
+
+    // what the chosen period needs: a single day needs no day/month tables, one month needs no month table
+    const oneMonth = !!range.from && range.from.slice(0, 7) === range.to.slice(0, 7);
+    const showDaily = !range.single;
+    const showMonthly = !range.single && !oneMonth;
+    document.querySelector(".report-daily").classList.toggle("hidden", !showDaily);
+    document.querySelector(".report-monthly").classList.toggle("hidden", !showMonthly);
+
+    // ----- one-day report: every reservation of that day
+    let detail = null;
+    if (range.single) {
+        detail = [...list]
+            .sort((a, b) => String(a.StartTime).localeCompare(String(b.StartTime)) || String(a.RoomName).localeCompare(String(b.RoomName)))
+            .map(r => [
+                `${adminTime(r.StartTime)} - ${adminTime(r.EndTime)}`,
+                r.RoomName || "-", r.InstructorName || "-", r.Subject || "-",
+                {completed: "Completed", upcoming: "Upcoming", cancelled: "Cancelled"}[kind(r)]
+            ]);
+    }
+    A("dayDetailCard").classList.toggle("hidden", !detail);
+    if (detail) {
+        A("dayDetailTitle").textContent = "Reservations on " + range.label;
+        A("dayDetail").innerHTML = detail.map(row =>
+            `<tr>${row.map(c => `<td>${adminEscape(c)}</td>`).join("")}</tr>`
+        ).join("") || `<tr><td colspan="5">No reservations on this date.</td></tr>`;
+    }
+
     // ----- key findings in plain language
     const findings = [];
 
@@ -2469,7 +2538,7 @@ function loadReports() {
             ? `<strong>Not booked at all:</strong> ${adminEscape(idle.join(", "))}. These classrooms could be promoted or reviewed.`
             : `<strong>Every active classroom</strong> was booked at least once in this period.`);
 
-        if (monthRows.length) {
+        if (showMonthly && monthRows.length) {
             const [bKey, bVal] = monthRows.reduce((a, b) =>
                 (b[1].completed + b[1].upcoming + b[1].cancelled) > (a[1].completed + a[1].upcoming + a[1].cancelled) ? b : a);
             findings.push(`<strong>Busiest month:</strong> ${adminEscape(monthLabel(bKey))} with ${plural(bVal.completed + bVal.upcoming + bVal.cancelled, "reservation")}.`);
@@ -2492,15 +2561,26 @@ function loadReports() {
 
     // keep the numbers so "Save PDF" prints exactly what is on the screen
     lastReport = {
-        range, total, count, used, findings,
+        range, total, count, used, findings, showDaily, showMonthly,
         rooms: roomRows,
+        detail,
+        days: dayRows.map(([key, v]) => ({label: dayLabel(key), ...v})),
         months: monthRows.map(([key, v]) => ({label: monthLabel(key), ...v}))
     };
 }
 
 let lastReport = null;
 
-A("reportPeriod").addEventListener("change", loadReports);
+A("reportPeriod").addEventListener("change", () => {
+    const mode = A("reportPeriod").value;
+    A("reportMonth").classList.toggle("hidden", mode !== "pick");
+    A("reportDay").classList.toggle("hidden", mode !== "day");
+    if (mode === "pick" && !A("reportMonth").value) A("reportMonth").value = localToday().slice(0, 7);
+    if (mode === "day" && !A("reportDay").value) A("reportDay").value = localToday();
+    loadReports();
+});
+A("reportMonth").addEventListener("change", loadReports);
+A("reportDay").addEventListener("change", loadReports);
 
 /* SAVE AS PDF: builds a real PDF file (works on every device, no print dialog) */
 /* the PDF tools are big, so they are only downloaded the first time they are needed */
@@ -2520,18 +2600,22 @@ async function ensurePdfLibs() {
     await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js");
 }
 
-async function saveReportPdf() {
+/* Save and Print use the same PDF, so they always look the same.
+   mode "save" downloads it; mode "print" opens it in a new tab and starts printing. */
+async function saveReportPdf(mode = "save") {
+    const printTab = mode === "print" ? window.open("", "_blank") : null;   // opened now so the browser allows it
     try { await ensurePdfLibs(); } catch (e) {}
     const lib = window.jspdf && window.jspdf.jsPDF;
 
     if (!lib) {
+        if (printTab) printTab.close();
         adminToast("The PDF tool could not load. Check your internet connection and try again.", true);
         return;
     }
 
     loadReports();
     const r = lastReport;
-    if (!r) return;
+    if (!r) { if (printTab) printTab.close(); return; }
 
     try {
         const doc = new lib({unit: "pt", format: "a4"});
@@ -2614,7 +2698,41 @@ async function saveReportPdf() {
         });
         y = doc.lastAutoTable.finalY + 26;
 
+        // one-day report: list of that day's reservations
+        if (r.detail) {
+            heading("Reservations on " + r.range.label);
+            doc.autoTable({
+                startY: y,
+                margin: {left: M, right: M},
+                head: [["Time", "Classroom", "Instructor", "Subject", "Status"]],
+                body: r.detail.length ? r.detail.map(row => row.map(ok)) : [["No reservations on this date.", "", "", "", ""]],
+                headStyles: {fillColor: green, textColor: 255},
+                styles: {fontSize: 9, cellPadding: 5},
+                alternateRowStyles: {fillColor: [245, 249, 247]}
+            });
+            y = doc.lastAutoTable.finalY + 26;
+        }
+
+        // daily
+        if (r.showDaily) {
+        heading("Daily Reservations");
+        doc.autoTable({
+            startY: y,
+            margin: {left: M, right: M},
+            head: [["Date", "Completed", "Upcoming", "Cancelled", "Total", "Hours"]],
+            body: r.days.length
+                ? r.days.map(d => [d.label, d.completed, d.upcoming, d.cancelled, d.completed + d.upcoming + d.cancelled,
+                                   d.completed + d.upcoming ? hoursText(d.mins) : "-"])
+                : [["No reservations in this period.", "", "", "", "", ""]],
+            headStyles: {fillColor: green, textColor: 255},
+            styles: {fontSize: 9, cellPadding: 5},
+            alternateRowStyles: {fillColor: [245, 249, 247]}
+        });
+        y = doc.lastAutoTable.finalY + 26;
+        }
+
         // monthly
+        if (r.showMonthly) {
         heading("Monthly Reservations");
         doc.autoTable({
             startY: y,
@@ -2627,6 +2745,7 @@ async function saveReportPdf() {
             styles: {fontSize: 9, cellPadding: 5},
             alternateRowStyles: {fillColor: [245, 249, 247]}
         });
+        }
 
         // page numbers
         const pages = doc.internal.getNumberOfPages();
@@ -2640,19 +2759,23 @@ async function saveReportPdf() {
 
         const stamp = new Date().toISOString().slice(0, 10);
         const slug = (r.range.label || "all").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-        doc.save("classroom-usage-report-" + slug + "-" + stamp + ".pdf");
-        adminToast("PDF saved.");
+        const fileName = "classroom-usage-report-" + slug + "-" + stamp + ".pdf";
+
+        if (printTab) {
+            doc.autoPrint();
+            printTab.location.href = doc.output("bloburl");
+        } else {
+            doc.save(fileName);
+            adminToast("PDF saved.");
+        }
     } catch (err) {
+        if (printTab) printTab.close();
         adminToast("Could not create the PDF: " + err.message, true);
     }
 }
 
-A("savePdfReport").onclick = saveReportPdf;
-
-A("printReport").onclick = () => {
-    adminNavigate("reports");
-    window.print();
-};
+A("savePdfReport").onclick = () => saveReportPdf("save");
+A("printReport").onclick = () => saveReportPdf("print");
 
 /* INITIALIZE */
 
