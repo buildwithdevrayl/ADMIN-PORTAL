@@ -2600,22 +2600,18 @@ async function ensurePdfLibs() {
     await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js");
 }
 
-/* Save and Print use the same PDF, so they always look the same.
-   mode "save" downloads it; mode "print" opens it in a new tab and starts printing. */
-async function saveReportPdf(mode = "save") {
-    const printTab = mode === "print" ? window.open("", "_blank") : null;   // opened now so the browser allows it
+async function saveReportPdf() {
     try { await ensurePdfLibs(); } catch (e) {}
     const lib = window.jspdf && window.jspdf.jsPDF;
 
     if (!lib) {
-        if (printTab) printTab.close();
         adminToast("The PDF tool could not load. Check your internet connection and try again.", true);
         return;
     }
 
     loadReports();
     const r = lastReport;
-    if (!r) { if (printTab) printTab.close(); return; }
+    if (!r) return;
 
     try {
         const doc = new lib({unit: "pt", format: "a4"});
@@ -2761,21 +2757,105 @@ async function saveReportPdf(mode = "save") {
         const slug = (r.range.label || "all").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         const fileName = "classroom-usage-report-" + slug + "-" + stamp + ".pdf";
 
-        if (printTab) {
-            doc.autoPrint();
-            printTab.location.href = doc.output("bloburl");
-        } else {
-            doc.save(fileName);
-            adminToast("PDF saved.");
-        }
+        doc.save(fileName);
+        adminToast("PDF saved.");
     } catch (err) {
-        if (printTab) printTab.close();
         adminToast("Could not create the PDF: " + err.message, true);
     }
 }
 
-A("savePdfReport").onclick = () => saveReportPdf("save");
-A("printReport").onclick = () => saveReportPdf("print");
+/* PRINT: prints the same report as the PDF (same sections, same numbers) straight from this page.
+   No new tab and no PDF viewer, so it also works when the file is opened from a folder. */
+function printReport() {
+    loadReports();
+    const r = lastReport;
+    if (!r) return;
+
+    if (!document.getElementById("reportPrintStyle")) {
+        const st = document.createElement("style");
+        st.id = "reportPrintStyle";
+        st.textContent = `
+#reportPrintSheet{display:none}
+@media print{
+  body > *:not(#reportPrintSheet){display:none !important}
+  html,body{background:#fff !important}
+  #reportPrintSheet{display:block !important;color:#1d3329;font-family:Arial,Helvetica,sans-serif;font-size:11px}
+  #reportPrintSheet .ps-head{background:#123d2c;color:#fff;padding:14px 16px;border-radius:6px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #reportPrintSheet .ps-head h1{font-size:18px;margin:0 0 4px}
+  #reportPrintSheet .ps-head p{margin:0;font-size:11px}
+  #reportPrintSheet .ps-boxes{display:flex;gap:8px;margin:12px 0}
+  #reportPrintSheet .ps-box{flex:1;text-align:center;padding:8px;border:1px solid #a9dfc0;background:#e6f6ec;border-radius:6px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #reportPrintSheet .ps-box b{display:block;font-size:18px}
+  #reportPrintSheet h2{font-size:13px;color:#123d2c;margin:16px 0 6px}
+  #reportPrintSheet ul{margin:0;padding-left:16px}
+  #reportPrintSheet li{margin-bottom:4px;line-height:1.4}
+  #reportPrintSheet table{width:100%;border-collapse:collapse;font-size:10px;page-break-inside:auto}
+  #reportPrintSheet tr{page-break-inside:avoid}
+  #reportPrintSheet th{background:#123d2c;color:#fff;text-align:left;padding:5px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #reportPrintSheet td{padding:5px;border-bottom:1px solid #dde6e1}
+  #reportPrintSheet tbody tr:nth-child(even){background:#f5f9f7;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}`;
+        document.head.appendChild(st);
+    }
+
+    let sheet = document.getElementById("reportPrintSheet");
+    if (!sheet) {
+        sheet = document.createElement("div");
+        sheet.id = "reportPrintSheet";
+        document.body.appendChild(sheet);
+    }
+
+    const e = adminEscape;
+    const table = (head, rows, empty) => `
+        <table>
+            <thead><tr>${head.map(h => `<th>${e(h)}</th>`).join("")}</tr></thead>
+            <tbody>${rows.length
+                ? rows.map(row => `<tr>${row.map(c => `<td>${e(c)}</td>`).join("")}</tr>`).join("")
+                : `<tr><td colspan="${head.length}">${e(empty)}</td></tr>`}</tbody>
+        </table>`;
+
+    const period = r.range.label === "all time" ? "All time" : r.range.label;
+    let html = `
+        <div class="ps-head">
+            <h1>Classroom Usage Report</h1>
+            <p>ClassroomReserve &nbsp;|&nbsp; Period: ${e(period)} &nbsp;|&nbsp; Generated ${e(new Date().toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}))}</p>
+        </div>
+        <div class="ps-boxes">
+            <div class="ps-box"><b>${r.total}</b>Total</div>
+            <div class="ps-box"><b>${r.count.upcoming}</b>Upcoming</div>
+            <div class="ps-box"><b>${r.count.completed}</b>Completed</div>
+            <div class="ps-box"><b>${r.count.cancelled}</b>Cancelled</div>
+        </div>
+        <h2>Key Findings</h2>
+        <ul>${r.findings.map(f => `<li>${f}</li>`).join("")}</ul>
+        <h2>Classroom Utilization</h2>
+        ${table(["Classroom", "Building", "Completed", "Upcoming", "Cancelled", "Hours", "Share"],
+            r.rooms.map(x => {
+                const n = x.completed + x.upcoming;
+                return [x.name, x.building || "-", x.completed, x.upcoming, x.cancelled,
+                        n ? hoursText(x.mins) : "-", (r.used ? Math.round(n / r.used * 100) : 0) + "%"];
+            }), "No classrooms to report on.")}`;
+
+    if (r.detail) html += `<h2>Reservations on ${e(r.range.label)}</h2>` +
+        table(["Time", "Classroom", "Instructor", "Subject", "Status"], r.detail, "No reservations on this date.");
+
+    if (r.showDaily) html += `<h2>Daily Reservations</h2>` +
+        table(["Date", "Completed", "Upcoming", "Cancelled", "Total", "Hours"],
+            r.days.map(d => [d.label, d.completed, d.upcoming, d.cancelled, d.completed + d.upcoming + d.cancelled,
+                             d.completed + d.upcoming ? hoursText(d.mins) : "-"]),
+            "No reservations in this period.");
+
+    if (r.showMonthly) html += `<h2>Monthly Reservations</h2>` +
+        table(["Month", "Completed", "Upcoming", "Cancelled", "Total"],
+            r.months.map(m => [m.label, m.completed, m.upcoming, m.cancelled, m.completed + m.upcoming + m.cancelled]),
+            "No reservations in this period.");
+
+    sheet.innerHTML = html;
+    window.print();
+}
+
+A("savePdfReport").onclick = saveReportPdf;
+A("printReport").onclick = printReport;
 
 /* INITIALIZE */
 
@@ -2921,6 +3001,7 @@ html[data-theme="dark"] .status-pending{color:#F0C676;background:#3A2E12}
     }
 }
 ensureResCard();
+renderResSettings();   // show the real state right away instead of "Loading..."
 
 document.querySelectorAll(".rs-mode").forEach(b =>
     b.addEventListener("click", () => {
