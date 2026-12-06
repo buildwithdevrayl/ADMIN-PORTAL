@@ -1037,3 +1037,31 @@ tr.group-row td span {
 .status-pending{color:#A46A10;background:#FFF1D6}
 html[data-theme="dark"] .status-pending{color:#F0C676;background:#3A2E12}
 .small-btn.ok{background:var(--light);color:var(--green);border-color:var(--green)}
+
+/* ===== Phone fixes: nothing may be wider than the screen ===== */
+@media (max-width: 767px) {
+    .admin-main {min-width:0; max-width:100%; overflow-x:clip;}
+    .admin-content {max-width:100%; min-width:0;}
+    .admin-table-card {min-width:0; max-width:100%;}
+
+    /* Pending / Upcoming / Completed / Cancelled / Trash wrap instead of running off the screen */
+    .notif-tabs {flex-wrap:wrap; gap:6px;}
+    .notif-tab {flex:1 1 calc(33.33% - 6px); padding:10px 6px; text-align:center; min-width:0;}
+
+    /* search, date and button all the same width */
+    .admin-filters {gap:10px;}
+    .admin-filters input,
+    .admin-filters select,
+    .admin-filters button {box-sizing:border-box; width:100%; max-width:100%; min-width:0; height:43px;}
+    .admin-filters input[type="date"],
+    .admin-filters input[type="month"] {
+        -webkit-appearance:none; appearance:none;
+        display:block; text-align:left; line-height:41px;
+    }
+
+    /* reservation system card */
+    .admin-content .rs-card {padding:16px; gap:14px;}
+    .admin-content .rs-top {gap:12px;}
+    .admin-content .rs-msg-row input {flex:1 1 100%; min-width:0; box-sizing:border-box;}
+    .admin-content .rs-msg-row .admin-btn {width:100%;}
+}
