@@ -1065,3 +1065,26 @@ html[data-theme="dark"] .status-pending{color:#F0C676;background:#3A2E12}
     .admin-content .rs-msg-row input {flex:1 1 100%; min-width:0; box-sizing:border-box;}
     .admin-content .rs-msg-row .admin-btn {width:100%;}
 }
+
+/* ===== Phone: search box ===== */
+@media (max-width: 767px) {
+    .admin-search,
+    .admin-filters input[type="search"] {
+        -webkit-appearance:none; appearance:none;
+        box-sizing:border-box; display:block;
+        width:100%; height:46px;
+        border-radius:10px;
+        padding:0 14px 0 42px;
+        font-size:16px;   /* stops the phone from zooming in when you tap it */
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%238a9a92' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") !important;
+        background-repeat:no-repeat !important;
+        background-position:14px center !important;
+        background-size:20px 20px !important;
+    }
+    .admin-filters input[type="search"]::-webkit-search-cancel-button,
+    .admin-search::-webkit-search-cancel-button {-webkit-appearance:none; display:none;}
+    .admin-filters input[type="date"],
+    .admin-filters input[type="month"],
+    .admin-filters select,
+    .admin-filters button {height:46px; font-size:16px; border-radius:10px;}
+}
